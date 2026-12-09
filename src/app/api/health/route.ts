@@ -24,8 +24,10 @@ export async function GET() {
         : undefined;
     const hint =
       getDatabaseDiagnosticHint() ??
-      (errCode === "28P01"
-        ? "Database password authentication failed; verify your password and URL-encode special characters."
+      (errCode === "ERR_INVALID_URL"
+        ? "DATABASE_URL is malformed; check Vercel Environment Variables for spaces, brackets, or invalid characters."
+        : errCode === "28P01"
+        ? "Database password authentication failed; verify your Supabase password."
         : errCode === "ENETUNREACH" || errCode === "EAI_AGAIN"
         ? "Database host unreachable from serverless runtime; use Supabase Session/Transaction Pooler (pooler.supabase.com)."
         : undefined);

@@ -5,6 +5,7 @@ import { drizzle as drizzlePglite } from "drizzle-orm/pglite";
 import { drizzle as drizzlePostgres, type PostgresJsDatabase } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
 import * as schema from "./schema";
+import { getDatabaseUrlHint, normalizeDatabaseUrl } from "@/lib/dbUrl";
 
 export type AppDb = PostgresJsDatabase<typeof schema>;
 
@@ -207,25 +208,11 @@ CREATE INDEX IF NOT EXISTS email_otps_lookup_idx ON email_otps (email, purpose, 
 `;
 
 function getCleanDatabaseUrl(): string {
-  const raw = process.env.DATABASE_URL?.trim() ?? "";
-  return raw.replace(/^["']+|["']+$/g, "").trim();
+  return normalizeDatabaseUrl(process.env.DATABASE_URL);
 }
 
 export function getDatabaseDiagnosticHint(): string | null {
-  const url = getCleanDatabaseUrl();
-  if (!url) {
-    return "DATABASE_URL is missing in environment variables.";
-  }
-  if (!url.startsWith("postgres://") && !url.startsWith("postgresql://")) {
-    return "DATABASE_URL must start with postgresql:// or postgres:// (no extra psql prefix or quotes).";
-  }
-  if (url.includes("[YOUR-PASSWORD]")) {
-    return "Replace [YOUR-PASSWORD] placeholder in DATABASE_URL with your actual database password.";
-  }
-  if (url.includes("@db.") && url.includes(".supabase.co")) {
-    return "Supabase Direct host (db.*.supabase.co) requires IPv6 and fails on Vercel IPv4; switch DATABASE_URL to Supabase Transaction or Session Pooler (pooler.supabase.com).";
-  }
-  return null;
+  return getDatabaseUrlHint(process.env.DATABASE_URL);
 }
 
 function getDb(): AppDb {

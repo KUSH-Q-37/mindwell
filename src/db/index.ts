@@ -206,12 +206,34 @@ CREATE TABLE IF NOT EXISTS email_otps (
 CREATE INDEX IF NOT EXISTS email_otps_lookup_idx ON email_otps (email, purpose, created_at);
 `;
 
+function getCleanDatabaseUrl(): string {
+  const raw = process.env.DATABASE_URL?.trim() ?? "";
+  return raw.replace(/^["']+|["']+$/g, "").trim();
+}
+
+export function getDatabaseDiagnosticHint(): string | null {
+  const url = getCleanDatabaseUrl();
+  if (!url) {
+    return "DATABASE_URL is missing in environment variables.";
+  }
+  if (!url.startsWith("postgres://") && !url.startsWith("postgresql://")) {
+    return "DATABASE_URL must start with postgresql:// or postgres:// (no extra psql prefix or quotes).";
+  }
+  if (url.includes("[YOUR-PASSWORD]")) {
+    return "Replace [YOUR-PASSWORD] placeholder in DATABASE_URL with your actual database password.";
+  }
+  if (url.includes("@db.") && url.includes(".supabase.co")) {
+    return "Supabase Direct host (db.*.supabase.co) requires IPv6 and fails on Vercel IPv4; switch DATABASE_URL to Supabase Transaction or Session Pooler (pooler.supabase.com).";
+  }
+  return null;
+}
+
 function getDb(): AppDb {
   if (globalState.__mindwellDb) {
     return globalState.__mindwellDb;
   }
 
-  const databaseUrl = process.env.DATABASE_URL?.trim();
+  const databaseUrl = getCleanDatabaseUrl();
 
   if (databaseUrl && (databaseUrl.startsWith("postgres://") || databaseUrl.startsWith("postgresql://"))) {
     const isSupabase =
@@ -219,7 +241,9 @@ function getDb(): AppDb {
     const client = postgres(databaseUrl, {
       prepare: false, // Required for Supabase Transaction Pooler (PgBouncer)
       ssl: isSupabase ? "require" : undefined,
-      max: 10,
+      max: 3,
+      idle_timeout: 20,
+      connect_timeout: 10,
     });
     globalState.__mindwellPgClient = client;
     globalState.__mindwellDb = drizzlePostgres(client, { schema });
@@ -255,7 +279,7 @@ export const db: AppDb = new Proxy({} as AppDb, {
 });
 
 export function isUsingRemotePostgres(): boolean {
-  const url = process.env.DATABASE_URL?.trim() ?? "";
+  const url = getCleanDatabaseUrl();
   return url.startsWith("postgres://") || url.startsWith("postgresql://");
 }
 
@@ -263,10 +287,15 @@ export async function ensureDatabaseReady(): Promise<AppDb> {
   const instance = getDb();
   if (!globalState.__mindwellBootstrapPromise) {
     globalState.__mindwellBootstrapPromise = (async () => {
-      if (globalState.__mindwellPglite) {
-        await globalState.__mindwellPglite.exec(BOOTSTRAP_SQL);
-      } else if (globalState.__mindwellPgClient) {
-        await globalState.__mindwellPgClient.unsafe(BOOTSTRAP_SQL);
+      try {
+        if (globalState.__mindwellPglite) {
+          await globalState.__mindwellPglite.exec(BOOTSTRAP_SQL);
+        } else if (globalState.__mindwellPgClient) {
+          await globalState.__mindwellPgClient.unsafe(BOOTSTRAP_SQL);
+        }
+      } catch (err) {
+        globalState.__mindwellBootstrapPromise = undefined;
+        throw err;
       }
     })();
   }

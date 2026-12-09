@@ -1,6 +1,11 @@
 import { NextResponse } from "next/server";
 import { sql } from "drizzle-orm";
-import { db, ensureDatabaseReady, isUsingRemotePostgres } from "@/db";
+import {
+  db,
+  ensureDatabaseReady,
+  getDatabaseDiagnosticHint,
+  isUsingRemotePostgres,
+} from "@/db";
 
 export async function GET() {
   try {
@@ -13,8 +18,25 @@ export async function GET() {
     });
   } catch (err) {
     console.error("Health check error:", err);
+    const errCode =
+      err && typeof err === "object" && "code" in err
+        ? String((err as { code?: unknown }).code ?? "")
+        : undefined;
+    const hint =
+      getDatabaseDiagnosticHint() ??
+      (errCode === "28P01"
+        ? "Database password authentication failed; verify your password and URL-encode special characters."
+        : errCode === "ENETUNREACH" || errCode === "EAI_AGAIN"
+        ? "Database host unreachable from serverless runtime; use Supabase Session/Transaction Pooler (pooler.supabase.com)."
+        : undefined);
+
     return NextResponse.json(
-      { status: "error", error: "Database connection failed" },
+      {
+        status: "error",
+        error: "Database connection failed",
+        code: errCode || undefined,
+        hint,
+      },
       { status: 500 }
     );
   }
